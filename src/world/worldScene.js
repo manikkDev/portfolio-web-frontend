@@ -46,6 +46,8 @@ const ease = {
   out: (t) => 1 - Math.pow(1 - t, 3),
   inOut: (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2),
   in: (t) => t * t * t,
+  // soft start and finish like inOut, but fastest about 30% in instead of halfway
+  early: (t) => ease.inOut(1 - (1 - t) * (1 - t)),
 }
 
 // ───────────────────────── world pieces ─────────────────────────
@@ -924,7 +926,8 @@ export async function createWorld(container, { low = false, mode = 'hero', onPro
     const from = { speed: state.speed, reveal: world.uReveal.value, fade: final.uniforms.uFade.value, spin: state.padSpin, rings: state.ringScale, lift: state.camLift, back: state.camBack }
 
     let rush = 0
-    if (surge) tween(seconds * 0.62, (k) => (rush = surge * Math.pow(Math.sin(Math.PI * k), 1.4)), (x) => x)
+    // the rush builds fast (peak ~30% in) and dies away slowly, so the arrival never feels like a stop
+    if (surge) tween(Math.min(seconds * 0.75, 2.4), (k) => (rush = surge * Math.pow(Math.sin(Math.PI * Math.pow(k, 0.55)), 1.4)), (x) => x)
     if (surge > 0.5) {
       shock.visible = true
       tween(0.7, (k) => {
@@ -949,7 +952,7 @@ export async function createWorld(container, { low = false, mode = 'hero', onPro
       state.fovBoost = rush * 22
       world.uWarp.value = rush * 0.5
       final.uniforms.uAberration.value = 0.0016 + rush * 0.008
-    }, ease.inOut).then(() => {
+    }, ease.early).then(() => { // most of the move happens inside the warp blur; the page fades in over the gentle end of it
       if (view.mix === 1) setHeroState()
     })
   }
@@ -998,16 +1001,16 @@ export async function createWorld(container, { low = false, mode = 'hero', onPro
     /**
      * Intro: the player pressed start. Begins the flight into the hero with a burst of speed
      * and resolves once the page should start to appear over it; the flight itself carries on
-     * underneath for about another second and a half.
+     * underneath for about another two seconds, slowing gently into the hero's view.
      */
     async launch() {
       if (view.mode !== 'intro') return
-      flyToHero(2.2, 1)
+      flyToHero(3.2, 1)
       if (controls.Btn_A) {
         controls.Btn_A.target = 1
         tween(0.3, () => {}).then(() => (controls.Btn_A.target = 0))
       }
-      await tween(0.6, () => {})
+      await tween(0.9, () => {})
     },
 
     /**

@@ -27,9 +27,10 @@
   visibility: hidden;
 }
 
-/* As the intro leaves, the page fades up over the world while it flies into its hero view. */
-.App.intro-leaving > :not(.world-stage):not(.gi):not(.cur) {
-  animation: page-arrive 800ms ease-out backwards;
+/* As the intro leaves, the page fades up over the world while it flies into its hero view.
+   Not the hero: it has its own entrance (Hero.jsx), and two fades on one element fight. */
+.App.intro-leaving > :not(.world-stage):not(.gi):not(.cur):not(#home) {
+  animation: page-arrive 1100ms ease-out backwards;
 }
 
 @keyframes page-arrive {

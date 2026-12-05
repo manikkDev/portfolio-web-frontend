@@ -117,6 +117,7 @@ body.dark {
 html {
   scroll-behavior: smooth;
   overflow-x: hidden;
+  scrollbar-gutter: stable; /* the page must not jump sideways when the intro gives the scrollbar back */
   height: 100%;
 }
 

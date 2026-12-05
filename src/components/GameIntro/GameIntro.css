@@ -243,15 +243,21 @@
   justify-items: center;
   gap: clamp(18px, 4.2vh, 46px);
   pointer-events: none;
+  transition: opacity 400ms ease-out;
 }
 
-/* a soft dark pool behind the text so it stays readable over the road */
+/* a soft dark pool behind the text so it stays readable over the road; it goes with the text */
 .gi-ui::before {
   content: "";
   position: absolute;
   inset: -22% -10% -60%;
   background: radial-gradient(60% 70% at 50% 55%, rgba(5, 3, 15, 0.78), transparent 72%);
   z-index: -1;
+  transition: opacity 500ms ease-out;
+}
+
+.gi[data-phase="launch"] .gi-ui::before {
+  opacity: 0;
 }
 
 .gi-center {
@@ -475,6 +481,11 @@
 .gi[data-phase="launch"] .gi-hud {
   opacity: 0;
   transform: scale(1.35);
+}
+
+/* gone from view, so it stops taking clicks (and the cursor lets go of it) */
+.gi:is([data-phase="launch"], [data-phase="out"]) .gi-skip {
+  pointer-events: none;
 }
 
 .gi[data-phase="launch"] .gi-center {

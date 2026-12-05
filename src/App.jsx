@@ -43,7 +43,7 @@ function App() {
 
   const leaveIntro = () => {
     setIntroLeaving(true)
-    setTimeout(() => setIntroLeaving(false), 900)
+    setTimeout(() => setIntroLeaving(false), 1200)
   }
 
   const closeIntro = () => {
