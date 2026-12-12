@@ -100,9 +100,17 @@ export function createGate(uniforms) {
       blending: THREE.AdditiveBlending,
       vertexShader: /* glsl */ `
         varying vec2 vUv;
-        void main() { vUv = uv - 0.5; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        varying float vNear;
+        void main() {
+          vUv = uv - 0.5;
+          vec4 world = modelMatrix * vec4(position, 1.0);
+          // the camera can fly through the gate (into Projects): the light dissolves as it comes
+          vNear = smoothstep(12.0, 110.0, distance(world.xyz, cameraPosition));
+          gl_Position = projectionMatrix * viewMatrix * world;
+        }`,
       fragmentShader: /* glsl */ `
         varying vec2 vUv;
+        varying float vNear;
         uniform float uTime, uReveal, uWarp, uDim;
         uniform vec3 uCyan, uMagenta;
         ${GLSL}
@@ -119,7 +127,7 @@ export function createGate(uniforms) {
           vec3 col = mix(uMagenta, uCyan, smoothstep(0.1, 0.9, r)) * arms
             + vec3(1.0, 0.92, 1.0) * core * (0.45 + uWarp * 5.0)
             + uCyan * crackle * 1.3;
-          gl_FragColor = vec4(col * smoothstep(1.0, 0.93, r) * 0.75 * uReveal * uDim, 1.0);
+          gl_FragColor = vec4(col * smoothstep(1.0, 0.93, r) * 0.75 * uReveal * uDim * vNear, 1.0);
         }`,
     }),
   )
@@ -136,15 +144,22 @@ export function createGate(uniforms) {
         blending: THREE.AdditiveBlending,
         vertexShader: /* glsl */ `
           varying vec2 vUv;
-          void main() { vUv = uv - 0.5; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+          varying float vNear;
+          void main() {
+            vUv = uv - 0.5;
+            vec4 world = modelMatrix * vec4(position, 1.0);
+            vNear = smoothstep(12.0, 110.0, distance(world.xyz, cameraPosition));
+            gl_Position = projectionMatrix * viewMatrix * world;
+          }`,
         fragmentShader: /* glsl */ `
           varying vec2 vUv;
+          varying float vNear;
           uniform float uTime, uReveal, uDim, uStrength, uWarp;
           uniform vec3 uCyan, uMagenta;
           void main() {
             float fade = pow(max(1.0 - abs(vUv.x) * 2.0, 0.0), 2.0) * pow(max(1.0 - abs(vUv.y) * 2.0, 0.0), 2.0);
             float flicker = 0.85 + 0.15 * sin(uTime * 7.0);
-            gl_FragColor = vec4(mix(uMagenta, uCyan, 0.6) * fade * uStrength * flicker * (1.0 + uWarp * 2.0) * uReveal * uDim, 1.0);
+            gl_FragColor = vec4(mix(uMagenta, uCyan, 0.6) * fade * uStrength * flicker * (1.0 + uWarp * 2.0) * uReveal * uDim * vNear, 1.0);
           }`,
       }),
     )

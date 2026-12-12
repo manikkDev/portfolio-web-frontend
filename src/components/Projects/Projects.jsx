@@ -1,5 +1,5 @@
-import { motion, useMotionValue, useMotionValueEvent, useScroll, useSpring, useTransform } from 'framer-motion';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { motion, useInView, useMotionValue, useMotionValueEvent, useScroll, useSpring, useTransform, useVelocity } from 'framer-motion';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import apocalypseShot from '../../assets/projects/apocalypse.webp';
 import discmathShot from '../../assets/projects/discmath.webp';
 import healthwellShot from '../../assets/projects/healthwell.webp';
@@ -16,6 +16,7 @@ const PROJECTS = [
   {
     kind: 'web',
     title: 'HealthWell',
+    glow: ['#00f5a0', '#00b8ff'], // the tunnel's colours behind it
     year: '2024',
     description:
       'AI-powered health platform featuring document analysis and an intelligent assistant with multi-language and dark mode; IoT monitoring upcoming.',
@@ -33,6 +34,7 @@ const PROJECTS = [
   {
     kind: 'web',
     title: 'WeCare',
+    glow: ['#ff3d8b', '#8a5cff'], // the tunnel's colours behind it
     year: '2024',
     description:
       'Digital health records platform built for SIH Smart India Hackathon; supports migrant workers with secure records, OCR parsing, LLM summaries, and clinician review.',
@@ -50,6 +52,7 @@ const PROJECTS = [
   {
     kind: 'web',
     title: 'DiscMath Companion',
+    glow: ['#7a5cff', '#00f5ff'], // the tunnel's colours behind it
     year: '2023',
     description:
       'Discrete Mathematics learning companion built as an engineering mini-project at Mumbai University; topic summaries, calculators, and clean responsive UI.',
@@ -67,6 +70,7 @@ const PROJECTS = [
   {
     kind: 'game',
     title: 'Apocalypse',
+    glow: ['#ff5a1f', '#ff00a8'], // the tunnel's colours behind it
     year: '2025',
     description:
       'Roblox Studio project featuring AI robots, ray tracing weapon systems, handcrafted level design, and an in-game admin system.',
@@ -84,6 +88,7 @@ const PROJECTS = [
   {
     kind: 'game',
     title: 'Voxel Forge',
+    glow: ['#00f5ff', '#ff00d4'], // the tunnel's colours behind it
     year: '2022',
     description: 'Sandbox builder with procedural generation, chunk streaming, and GPU-accelerated instancing.',
     stack: ['Three.js', 'WebGL', 'TypeScript'],
@@ -152,7 +157,7 @@ function VoxelArt() {
  * One project. In the wide layout `pos` is how far the card is from the middle of the
  * track (0 = centred): cards further out fade back and their picture drifts the other way.
  */
-function ProjectCard({ project, index, total, pos, wide, onFocus, onReach }) {
+function ProjectCard({ project, index, total, pos, tilt, wide, onFocus, onReach }) {
   const ref = useRef(null);
   const scrollIn = useScrollIn(ref, 0);
   const rise = useTransform(scrollIn.opacity, [0, 1], [40, 0]);
@@ -174,7 +179,7 @@ function ProjectCard({ project, index, total, pos, wide, onFocus, onReach }) {
       ref={ref}
       className="proj-card"
       id={`project-${index}`}
-      style={wide ? { opacity, scale } : { opacity: scrollIn.opacity, y: rise }}
+      style={wide ? { opacity, scale, rotateY: tilt, transformPerspective: 1400 } : { opacity: scrollIn.opacity, y: rise }}
       onFocusCapture={onFocus}
       onViewportEnter={wide ? undefined : onReach}
       viewport={{ margin: '-45% 0px -45% 0px' }}
@@ -250,11 +255,18 @@ function ProjectCard({ project, index, total, pos, wide, onFocus, onReach }) {
 /**
  * On wide screens the section pins in place and scrolling down moves the projects past
  * sideways, one at a time; elsewhere they simply stack.
+ *
+ * `world` is the shared 3D scene. In the dark theme the camera dives into the warp gate as
+ * the section comes up, and the projects play out in the tunnel beyond it: a ring of light
+ * passes at every project, the tunnel takes each one's colours and swings toward the cursor.
  */
-const Projects = () => {
+const Projects = ({ world }) => {
   const { theme } = useTheme();
+  const scene = world?.scene ?? null;
+  const use3d = Boolean(scene) && theme === 'dark';
   const wide = useMedia(WIDE);
   const sectionRef = useRef(null);
+  const isInView = useInView(sectionRef, { amount: 0 });
   const pinRef = useRef(null);
   const trackRef = useRef(null);
   const [distance, setDistance] = useState(0);
@@ -288,6 +300,9 @@ const Projects = () => {
   const progress = useSpring(scrollYProgress, { stiffness: 170, damping: 32, mass: 0.5 });
   const x = useTransform([progress, dist], ([p, d]) => -p * d);
   const along = useTransform(progress, (p) => p * (n - 1));
+  // the cards swing a little with the speed of the scroll, as if pushed through the air
+  const speed = useVelocity(progress);
+  const tilt = useSpring(useTransform(speed, (v) => Math.max(-9, Math.min(9, -v * 14))), { stiffness: 140, damping: 22 });
   useMotionValueEvent(along, 'change', (v) => {
     const i = Math.max(0, Math.min(n - 1, Math.round(v)));
     setActive((a) => (a === i ? a : i));
@@ -307,11 +322,32 @@ const Projects = () => {
     if (wide && i !== active) window.scrollTo({ top: scrollFor(i) });
   };
 
+  // The world draws while this section is on screen. Coming up the page, the camera flies
+  // down the avenue and through the gate: all the way in by the time the section pins.
+  useEffect(() => {
+    scene?.setActive(use3d && isInView, 'projects');
+  }, [scene, use3d, isInView]);
+  useEffect(() => () => scene?.setActive(false, 'projects'), [scene]);
+  const { scrollYProgress: arriving } = useScroll({ target: sectionRef, offset: ['start 115%', 'start 70px'] });
+  useMotionValueEvent(arriving, 'change', (v) => scene?.setDive(v));
+  useMotionValueEvent(along, 'change', (v) => scene?.setTravel(v));
+  useEffect(() => {
+    if (!scene) return;
+    scene.setDive(arriving.get());
+    scene.setTravel(along.get());
+  }, [scene, arriving, along]);
+  useEffect(() => {
+    scene?.setMood(...PROJECTS[active].glow);
+  }, [scene, active]);
+  useEffect(() => {
+    scene?.setProjects(PROJECTS.map((p) => ({ title: p.title, tag: `${KINDS[p.kind]} // ${p.year}`, glow: p.glow })));
+  }, [scene]);
+
   const kind = PROJECTS[active].kind;
 
   return (
     <section
-      className={`projects ${theme}${wide ? ' projects--wide' : ''}`}
+      className={`projects ${theme}${wide ? ' projects--wide' : ''}${use3d ? ' projects--3d' : ''}`}
       ref={sectionRef}
       style={wide ? { height: `calc(var(--pin-h) + ${distance}px)` } : undefined}
     >
@@ -338,7 +374,7 @@ const Projects = () => {
         <div className="proj-viewport">
           <motion.ol className="proj-track" ref={trackRef} style={wide ? { x } : undefined}>
             {PROJECTS.map((p, i) => (
-              <Card key={p.title} project={p} index={i} total={n} along={along} wide={wide} onFocus={() => focusCard(i)} onReach={() => setActive(i)} />
+              <Card key={p.title} project={p} index={i} total={n} along={along} tilt={tilt} wide={wide} onFocus={() => focusCard(i)} onReach={() => setActive(i)} />
             ))}
           </motion.ol>
         </div>

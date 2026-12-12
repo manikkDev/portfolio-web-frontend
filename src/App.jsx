@@ -71,12 +71,12 @@ function App() {
         </LazySection>
         <LazySection anchorId="projects" minHeight="auto" rootMargin="800px">
           <Suspense fallback={null}>
-            <Projects />
+            <Projects world={world} />
           </Suspense>
         </LazySection>
         <LazySection anchorId="skills-bottom" minHeight="auto" rootMargin="800px">
           <Suspense fallback={null}>
-            <SkillsBottom />
+            <SkillsBottom world={world} />
           </Suspense>
         </LazySection>
         <LazySection anchorId="youtube" minHeight="auto" rootMargin="800px">

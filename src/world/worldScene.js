@@ -26,6 +26,8 @@ import { createCity } from './city.js'
 import { createGate } from './gate.js'
 import { createGround } from './ground.js'
 import { CYAN, FOG, GLSL, GREEN, MAGENTA } from './shared.js'
+import { CATEGORY_TURN, CORE, createCore } from './skillCore.js'
+import { AXIS_Y, GAP, GATE_Z, PARK, TUNNEL_END, createTunnel } from './tunnel.js'
 import { createFacades, createNoise } from './textures.js'
 import { createTraffic } from './traffic.js'
 import { createDust, createRain } from './weather.js'
@@ -468,8 +470,13 @@ export async function createWorld(container, { low = false, mode = 'hero', onPro
   const projector = createProjector(world)
   const shock = createShockwave()
   const backing = createBacking()
-  scene.add(sky, ground, city, gate, rain, dust, rings, projector, shock, backing)
-  for (const front of [rain, dust, rings, projector, shock, backing]) front.traverse((node) => node.layers.set(FOREGROUND))
+  const tunnel = createTunnel(world, { low })
+  const tube = tunnel.userData.uniforms
+  const core = createCore(world, { low })
+  core.userData.bake(renderer)
+  const hub = core.userData.uniforms
+  scene.add(sky, ground, city, gate, rain, dust, rings, projector, shock, backing, tunnel, core)
+  for (const front of [rain, dust, rings, projector, shock, backing, tunnel, core]) front.traverse((node) => node.layers.set(FOREGROUND))
 
   scene.add(new THREE.HemisphereLight(0x8fb4ff, 0x1a0528, 0.5))
   const keyCyan = new THREE.PointLight(CYAN, 130, 30)
@@ -519,6 +526,8 @@ export async function createWorld(container, { low = false, mode = 'hero', onPro
     composer.setSize(size.w, size.h)
     bloom.resolution.set(low ? size.w / 2 : size.w, low ? size.h / 2 : size.h)
     final.uniforms.uResolution.value.set(size.w, size.h)
+    tube.uRes.value.set(size.w, size.h)
+    hub.uRes.value.set(size.w, size.h)
     ground.userData.resize(Math.round(size.w * pixelRatio * 0.5), Math.round(size.h * pixelRatio * 0.5)) // the mirror image is drawn at half size
     camera.aspect = size.w / size.h
     camera.fov = isPortrait() ? 58 : 46
@@ -575,6 +584,36 @@ export async function createWorld(container, { low = false, mode = 'hero', onPro
   const recoil = { x: 0, v: 0 }
   const stickAim = { L: new THREE.Vector2(), R: new THREE.Vector2() }
   const api = { onGamepadButton: null }
+  // Projects: the camera flies down the avenue, through the gate and into the tunnel beyond it
+  // (`dive` 0..1), then on down the tunnel one project at a time (`travel`). Both follow the
+  // page on critically damped springs, so a wheel's notches come out as one smooth glide.
+  // Skills: on out of the tunnel's mouth (`out` 0..1) to orbit the core, round to the category
+  // being shown (`cat`, 0..4).
+  const deep = { dive: 0, diveV: 0, diveTarget: 0, travel: 0, travelV: 0, travelTarget: 0, out: 0, outV: 0, outTarget: 0, cat: 0, catV: 0, catMid: 0, catMidV: 0, catTarget: 0, speed: 0, last: null, shownCat: 0 }
+  const skillsState = { names: [], hover: -1, sel: -1 }
+  const mood = { a: new THREE.Color(CYAN), b: new THREE.Color(MAGENTA) }
+  const spring = (key, target, w, dt) => {
+    deep[key + 'V'] += (w * w * (target - deep[key]) - 2 * w * deep[key + 'V']) * dt
+    deep[key] += deep[key + 'V'] * dt
+  }
+  // the flight path: a curve from wherever the Experience view left the camera, rising over
+  // the road, through the middle of the gate, to the first project inside
+  const FLIGHT = [new THREE.Vector3(), new THREE.Vector3(0, 30, -90), new THREE.Vector3(0, AXIS_Y - 2, PARK + 30), new THREE.Vector3(0, AXIS_Y, PARK)]
+  const flightCurve = new THREE.CubicBezierCurve3(...FLIGHT)
+  // ...and the way out: on down the rest of the tunnel, out of its mouth, to the star
+  const EXIT = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]
+  const exitCurve = new THREE.CubicBezierCurve3(...EXIT)
+  const MOUTH = new THREE.Vector3(0, AXIS_Y + 4, TUNNEL_END - 25)
+  // where the eyes rest at the star: a little above it, so it sits in the middle of the part
+  // of the screen below the navbar
+  const starView = new THREE.Vector3()
+  const tint = { a: new THREE.Color(), b: new THREE.Color() }
+  const orbitAt = (focus, px, py, target) => {
+    // scrolling on always turns the structure the same way (to the right); the cursor only nudges
+    const angle = -focus * CATEGORY_TURN + px * 0.04
+    const dist = isPortrait() ? 185 : 150
+    return target.set(Math.sin(angle) * dist, 16 - py * 4, Math.cos(angle) * dist).add(CORE)
+  }
   let usingRealGamepad = false
 
   const tweens = []
@@ -746,14 +785,66 @@ export async function createWorld(container, { low = false, mode = 'hero', onPro
       camera.position.x += (Math.random() - 0.5) * state.shake * 0.5
       camera.position.y += (Math.random() - 0.5) * state.shake * 0.35
     }
-    camera.lookAt(scratch.a.set(px * 0.25, rig.lookY + state.camLift * 0.25, 0).lerp(scratch.b.set(px * 0.3, 0.4 - lift * 4.4 + over * 6 + onward * 26, -30 - over * 40 - onward * 190), m))
-    // the further the page has scrolled into reading matter, the further the city sits back
+    // ── Projects: the flight into the tunnel ──
+    spring('dive', deep.diveTarget, 4.2, dt)
+    spring('travel', deep.travelTarget, 5, dt)
+    const dv = THREE.MathUtils.clamp(deep.dive, 0, 1) < 1e-4 ? 0 : THREE.MathUtils.clamp(deep.dive, 0, 1)
+    const into = THREE.MathUtils.smoothstep(dv, 0.72, 1) // 1 once well inside the tunnel
+    const eyesOn = THREE.MathUtils.smoothstep(dv, 0, 0.7) // how far the eyes have turned down the tube
+    if (dv > 0) {
+      // eases in from a standstill and arrives moving at the pace the projects then carry on at
+      const e = 2 * dv * dv - dv * dv * dv
+      FLIGHT[0].copy(camera.position)
+      flightCurve.getPoint(e, camera.position)
+      camera.position.z -= Math.max(deep.travel, -0.4) * GAP
+    }
+    // ── Skills: out of the tunnel to the core ──
+    spring('out', deep.outTarget, 4.2, dt)
+    // the camera turns to the category actually shown, in one sweep: two springs in a row make
+    // an S-curve, so each turn starts softly and lands softly however the wheel was turned
+    spring('catMid', THREE.MathUtils.clamp(Math.round(deep.catTarget), 0, 4), 3.4, dt)
+    spring('cat', deep.catMid, 3.4, dt)
+    const ox = dv > 0 ? THREE.MathUtils.clamp(deep.out, 0, 1) : 0
+    const atCore = THREE.MathUtils.smoothstep(ox, 0.25, 0.9) // how far the eyes have turned to the core
+    if (ox > 1e-4) {
+      EXIT[0].copy(camera.position) // where the projects left it
+      EXIT[1].copy(camera.position).z -= 70 // straight on down the tube...
+      orbitAt(deep.cat, px, py, EXIT[3]) // ...to rest at the star
+      EXIT[2].copy(MOUTH).lerp(EXIT[3], 0.35)
+      // even speed along the curve (arc length), setting off at the pace the projects moved
+      // at and easing to rest: e(0) = 0, e'(0) = V0, e(1) = 1, e'(1) = 0
+      const V0 = 0.45
+      const e = V0 * ox + (3 - 2 * V0) * ox * ox + (V0 - 2) * ox * ox * ox
+      exitCurve.needsUpdate = true
+      exitCurve.getPointAt(THREE.MathUtils.clamp(e, 0, 1), camera.position)
+    }
+    // how fast the camera is going, 0..1: drives the streaks, the blur and the lens
+    const camZ = camera.position.z
+    const moved = deep.last ? camera.position.distanceTo(deep.last) / Math.max(dt, 1e-3) : 0
+    deep.last = (deep.last ?? new THREE.Vector3()).copy(camera.position)
+    const rush = dv > 0 ? Math.min(moved / 260, 1) * (1 - atCore) : 0 // circling the core is no rush
+    deep.speed += (rush - deep.speed) * (1 - Math.exp(-dt * (rush > deep.speed ? 6 : 2.2)))
+    const ahead = scratch.a.set(px * 0.25, rig.lookY + state.camLift * 0.25, 0).lerp(scratch.b.set(px * 0.3, 0.4 - lift * 4.4 + over * 6 + onward * 26, -30 - over * 40 - onward * 190), m)
+    if (dv > 0) ahead.lerp(scratch.b.set(tube.uBend.value.x * 9, AXIS_Y + tube.uBend.value.y * 5, camZ - 160), eyesOn)
+    if (ox > 0) {
+      // at the core the eyes stay on it, so nothing slides sideways as the camera turns
+      starView.copy(CORE).y += isPortrait() ? 3 : 7
+      ahead.lerp(starView, atCore)
+    }
+    camera.lookAt(ahead)
+    if (into > 0) camera.rotateZ((-px * 0.07 - tube.uBend.value.x * 0.04) * into * (1 - ox)) // banks into the cursor's side
+    // the further the page has scrolled into reading matter, the further the city sits back;
+    // flying to the gate, it comes back up to full strength
     world.uDim.value = INTRO.dim + (HERO.dim - 0.2 * THREE.MathUtils.smoothstep(s, 0.6, 1.5) - INTRO.dim) * m
-    camera.fov = (isPortrait() ? 58 : 46) + 4 * m + state.fovBoost
+    world.uDim.value += (1 - world.uDim.value) * eyesOn
+    const baseFov = (isPortrait() ? 58 : 46) + 4 * m + state.fovBoost
+    const tubeFov = isPortrait() ? 74 : 62
+    const coreFov = isPortrait() ? 66 : 54
+    camera.fov = baseFov + (tubeFov - baseFov) * THREE.MathUtils.smoothstep(dv, 0.25, 1) + (coreFov - tubeFov) * THREE.MathUtils.smoothstep(ox, 0.3, 1) + deep.speed * 9 * THREE.MathUtils.smoothstep(dv, 0, 0.3)
     // hero: the vanishing point moves over to the column the gamepad's slot is in, so the
     // road runs up to the profile card instead of behind the headline
     view.rect = view.mode === 'hero' ? (view.anchor?.getBoundingClientRect() ?? null) : null
-    const shift = view.rect && view.rect.width > 40 ? (size.w / 2 - (view.rect.left + view.rect.width / 2)) * m : 0
+    const shift = view.rect && view.rect.width > 40 ? (size.w / 2 - (view.rect.left + view.rect.width / 2)) * m * (1 - THREE.MathUtils.smoothstep(dv, 0, 0.65)) : 0
     if (Math.abs(shift) > 0.5) camera.setViewOffset(size.w, size.h, shift, 0, size.w, size.h)
     else if (camera.view?.enabled) camera.clearViewOffset()
     camera.updateProjectionMatrix()
@@ -824,6 +915,50 @@ export async function createWorld(container, { low = false, mode = 'hero', onPro
 
     gate.userData.update(dt)
 
+    // ── the tunnel ──
+    // ...and once out at the star it has faded away, so it is not drawn at all
+    tunnel.visible = dv > 0 && ox < 0.985
+    // past the gate the tube surrounds the camera: nothing behind its walls needs drawing
+    const pastGate = dv > 0 && camZ < GATE_Z - 4
+    for (const piece of [sky, ground, city, gate, dust, traffic]) if (piece) piece.visible = !pastGate
+    rain.visible = !pastGate && perf.level < 4 // the slow-device fallback turns the rain off for good
+    if (tunnel.visible) {
+      tube.uCamZ.value = camZ
+      tube.uOpen.value = THREE.MathUtils.smoothstep(dv, 0, 0.45) // the portal fills with the tunnel as you come
+      tube.uFlow.value += dt * (9 + deep.speed * 70)
+      tube.uSpeed.value = deep.speed
+      tube.uBend.value.lerp(scratch.v.set(px * into * (1 - ox), py * into * (1 - ox), 0), 1 - Math.exp(-dt * 2.2))
+      tube.uExit.value = ox
+      tube.uPointerDir.value.set(px, py, 0.5).unproject(camera).sub(camera.position).normalize()
+      // heading for the core, the tunnel takes on the colours of the skills ahead
+      const shown = Math.round(deep.catTarget)
+      const toSkills = THREE.MathUtils.smoothstep(ox, 0.05, 0.6)
+      tint.a.copy(mood.a).lerp(core.userData.accent(shown) ?? mood.a, toSkills)
+      tint.b.copy(mood.b).lerp(core.userData.accent(shown + 1) ?? mood.b, toSkills)
+      tube.uColA.value.lerp(tint.a, 1 - Math.exp(-dt * 2.5))
+      tube.uColB.value.lerp(tint.b, 1 - Math.exp(-dt * 2.5))
+      tunnel.userData.update(dt, camZ)
+    }
+    // ── the Skills star, seen through the far end of the tunnel from the third project on ──
+    core.visible = dv > 0 && camZ < -440
+    if (core.visible) {
+      hub.uOpen.value = tube.uOpen.value
+      hub.uHover.value = skillsState.hover
+      hub.uSel.value = skillsState.sel
+      core.userData.update(dt, deep.cat, px, py, ray.ray, camera, pointerSeen)
+      if (Math.round(deep.catTarget) !== deep.shownCat) {
+        deep.shownCat = Math.round(deep.catTarget)
+        if (ox > 0.6) core.userData.pulse()
+      }
+    }
+    // the gate flares as the camera goes through it; speed blurs the picture toward its middle
+    const crossing = tunnel.visible ? Math.exp(-Math.pow((camZ - GATE_Z) / 28, 2)) : 0
+    if (view.mode === 'hero' && !state.launched) {
+      world.uWarp.value = crossing * 0.05
+      state.speed = HERO.speed + deep.speed * 25 * (1 - into)
+      final.uniforms.uAberration.value = 0.0016 + deep.speed * 0.004
+    }
+
     // ── controls: glow and travel ease toward their pressed state ──
     // idle demo: left alone in the hero, the gamepad presses a face button now and then
     if (m === 1 && !usingRealGamepad && t > demo.next) {
@@ -861,7 +996,7 @@ export async function createWorld(container, { low = false, mode = 'hero', onPro
     }
 
     final.uniforms.uTime.value = t
-    final.uniforms.uWarp.value = world.uWarp.value
+    final.uniforms.uWarp.value = state.launched ? world.uWarp.value : deep.speed * 0.3 + crossing * 0.15
     composer.render()
   }
 
@@ -958,7 +1093,9 @@ export async function createWorld(container, { low = false, mode = 'hero', onPro
   }
 
   // Compile shaders now, so the first visible frame does not stutter.
+  tunnel.visible = true
   renderer.compile(scene, camera)
+  tunnel.visible = false
   onProgress(1)
   setRunning(true)
 
@@ -1037,6 +1174,60 @@ export async function createWorld(container, { low = false, mode = 'hero', onPro
     setScroll(progress, part = 'hero') {
       journey[part] = THREE.MathUtils.clamp(progress, 0, 1)
       view.scrollTarget = journey.hero + journey.about + journey.experience
+    },
+
+    /** Projects: how far into the gate the camera has dived, 0..1 (1 is inside the tunnel). */
+    setDive(progress) {
+      deep.diveTarget = THREE.MathUtils.clamp(progress, 0, 1)
+    },
+
+    /** Projects: how many projects along the tunnel is (a ring of light passes at each). */
+    setTravel(along) {
+      deep.travelTarget = along
+    },
+
+    /** Projects: the rings and wall titles, [{ title, tag, glow: [colour, colour] }] in page order. */
+    async setProjects(projects) {
+      await tunnel.userData.setProjects(projects)
+      if (disposed) return
+      tunnel.visible = true
+      renderer.compile(tunnel, camera) // so the first frame inside does not stutter
+      tunnel.visible = deep.dive > 0
+    },
+
+    /** Skills: how far out of the tunnel toward the core the camera has come, 0..1. */
+    setExit(progress) {
+      deep.outTarget = THREE.MathUtils.clamp(progress, 0, 1)
+    },
+
+    /** Skills: the category being shown, 0..4 (fractional between two). The camera orbits to it. */
+    setCategory(focus) {
+      deep.catTarget = focus
+    },
+
+    /** Skills: builds the network. `skills`: [{ name, level, cat, color }]; `categories`: [accent]. */
+    setSkills(skills, categories) {
+      skillsState.names = skills.map((s) => s.name)
+      core.userData.setSkills(skills, categories)
+      core.visible = true
+      renderer.compile(core, camera)
+      core.visible = false
+    },
+
+    /** Skills: the skill under the cursor (its node flares), or null. */
+    focusSkill(name) {
+      skillsState.hover = name ? skillsState.names.indexOf(name) : -1
+    },
+
+    /** Skills: the skill being shown (a beam runs to it from the core), or null. */
+    selectSkill(name) {
+      skillsState.sel = name ? skillsState.names.indexOf(name) : -1
+    },
+
+    /** Projects: the colours the tunnel turns to, as anything THREE.Color takes. */
+    setMood(a, b) {
+      mood.a.set(a)
+      mood.b.set(b)
     },
 
     /** The page element the gamepad should sit on in hero mode (null hides it). */

@@ -1,4 +1,4 @@
-import { AnimatePresence, motion, useMotionValueEvent, useScroll } from 'framer-motion'
+import { AnimatePresence, motion, useInView, useMotionValueEvent, useScroll } from 'framer-motion'
 import { useEffect, useRef, useState } from 'react'
 import { useTheme } from '../../hooks/useTheme'
 import { lineIn } from '../../utils/reveal'
@@ -492,7 +492,7 @@ function ParticleBurst({ x, y, color }) {
 /* ═══════════════════════════════════════════════════════
    One skill
 ═══════════════════════════════════════════════════════ */
-function SkillTile({ skill, cat, selected, onSelect, fillOnView }) {
+function SkillTile({ skill, cat, selected, onSelect, onHover, fillOnView }) {
   const color = colorOf(skill, cat)
   const [burst, setBurst] = useState(null)
   const timer = useRef(null)
@@ -514,6 +514,8 @@ function SkillTile({ skill, cat, selected, onSelect, fillOnView }) {
         className={`sk-tile${selected ? ' is-selected' : ''}`}
         style={{ '--c': color }}
         onClick={select}
+        onPointerEnter={() => onHover?.(skill.name)}
+        onPointerLeave={() => onHover?.(null)}
         aria-pressed={selected}
         aria-label={`${skill.name}, ${skill.level}% — show details`}
       >
@@ -639,10 +641,20 @@ const PIN = '(min-width: 1024px) and (min-height: 700px) and (prefers-reduced-mo
 const HOLD = 70
 const N = categories.length
 
-const SkillsBottom = () => {
+// every skill once, in the order the 3D network numbers them
+const ALL_SKILLS = categories.flatMap((c, k) => c.items.map((s) => ({ name: s.name, level: s.level, cat: k, color: colorOf(s, c) })))
+
+/**
+ * `world` is the shared 3D scene. In the dark theme the camera carries on out of the Projects
+ * tunnel to a network of the skills round a glowing core, and circles it to each category.
+ */
+const SkillsBottom = ({ world }) => {
   const { theme } = useTheme()
   const pinned = useMedia(PIN)
   const sectionRef = useRef(null)
+  const scene = world?.scene ?? null
+  const use3d = Boolean(scene) && theme === 'dark'
+  const isInView = useInView(sectionRef, { amount: 0 })
   const tabsRef = useRef(null)
   const [active, setActive] = useState(0)
   const [selected, setSelected] = useState(null) // skill name
@@ -651,8 +663,9 @@ const SkillsBottom = () => {
   // 0 when the frame first sticks under the 70px navbar, 1 when the last category is reached.
   const { scrollYProgress } = useScroll({ target: sectionRef, offset: ['start 70px', 'end end'] })
   useMotionValueEvent(scrollYProgress, 'change', (p) => {
-    if (!pinned) return
     const f = p * (N - 1)
+    scene?.setCategory(f)
+    if (!pinned) return
     tabsRef.current?.style.setProperty('--f', f.toFixed(3))
     const i = Math.max(0, Math.min(N - 1, Math.round(f)))
     setActive((a) => (a === i ? a : i))
@@ -673,6 +686,24 @@ const SkillsBottom = () => {
   const sheetCat = categories.find((c) => c.items.some((s) => s.name === selected))
   const sheetSkill = sheetCat?.items.find((s) => s.name === selected)
   const select = (skill) => setSelected((cur) => (pinned ? skill.name : cur === skill.name ? null : skill.name))
+
+  // 0 as the section comes up the screen, 1 once it reaches the navbar: the camera's way out
+  const { scrollYProgress: leaving } = useScroll({ target: sectionRef, offset: ['start end', 'start 70px'] })
+  useMotionValueEvent(leaving, 'change', (v) => scene?.setExit(v))
+  useEffect(() => {
+    scene?.setActive(use3d && isInView, 'skills')
+  }, [scene, use3d, isInView])
+  useEffect(() => () => scene?.setActive(false, 'skills'), [scene])
+  useEffect(() => {
+    if (!scene) return
+    scene.setSkills(ALL_SKILLS, categories.map((c) => c.accent))
+    scene.setExit(leaving.get())
+    scene.setCategory(scrollYProgress.get() * (N - 1))
+  }, [scene, leaving, scrollYProgress])
+  useEffect(() => {
+    scene?.selectSkill(pinned ? shown.name : selected)
+  }, [scene, pinned, shown.name, selected])
+  const hover = (name) => scene?.focusSkill(name)
 
   useEffect(() => {
     const onKey = (e) => {
@@ -695,7 +726,7 @@ const SkillsBottom = () => {
 
   return (
     <section
-      className={`skills-v2 ${theme}${pinned ? ' skills-v2--pinned' : ''}`}
+      className={`skills-v2 ${theme}${pinned ? ' skills-v2--pinned' : ''}${use3d ? ' skills-v2--3d' : ''}`}
       ref={sectionRef}
       aria-label="Skills"
       style={pinned ? { height: `calc(100vh - 70px + ${(N - 1) * HOLD}vh)`, '--c': cat.accent } : undefined}
@@ -741,7 +772,7 @@ const SkillsBottom = () => {
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         transition={{ duration: 0.4, delay: 0.05 + idx * 0.04, ease: [0.22, 1, 0.36, 1] }}
                       >
-                        <SkillTile skill={skill} cat={cat} selected={shown.name === skill.name} onSelect={select} />
+                        <SkillTile skill={skill} cat={cat} selected={shown.name === skill.name} onSelect={select} onHover={hover} />
                       </motion.div>
                     ))}
                   </div>
@@ -785,7 +816,7 @@ const SkillsBottom = () => {
               <CategoryHead cat={c} />
               <div className="sk-grid">
                 {c.items.map((skill) => (
-                  <SkillTile key={skill.name} skill={skill} cat={c} selected={selected === skill.name} onSelect={select} fillOnView />
+                  <SkillTile key={skill.name} skill={skill} cat={c} selected={selected === skill.name} onSelect={select} onHover={hover} fillOnView />
                 ))}
               </div>
             </motion.div>

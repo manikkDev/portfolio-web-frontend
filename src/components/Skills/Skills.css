@@ -406,6 +406,25 @@
   border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
 }
 
+/* dark theme with the 3D world: see-through onto the skills network behind, the same light
+   tint as Projects, and back into the ink of the sections below at the very end. */
+.skills-v2.skills-v2--3d {
+  --h-panel: rgba(10, 12, 24, 0.72);
+  background: linear-gradient(to bottom, rgba(5, 3, 15, 0.22), rgba(5, 3, 15, 0.3) calc(100% - 22vh), var(--ink));
+}
+
+/* only where few tiles show at once: a blur per tile is costly over the moving canvas */
+.skills-v2--3d.skills-v2--pinned .sk-tile__inner,
+.skills-v2--3d.skills-v2--pinned .sk-panel {
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+/* the core already glows in the category's colour */
+.skills-v2--3d.skills-v2--pinned::before {
+  display: none;
+}
+
 /* ───────── Pinned (wide screens) ───────── */
 .skills-v2--pinned {
   padding: 0;

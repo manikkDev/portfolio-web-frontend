@@ -57,18 +57,11 @@
   pointer-events: none;
 }
 
-/* the last stretch fades into the ink every section below the 3D world sits on */
-.experience--3d::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: min(34vh, 320px);
-  background: #07060f;
-  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 88%);
-  mask-image: linear-gradient(to bottom, transparent, #000 88%);
-  pointer-events: none;
+/* the last stretch lets more of the world through: below it the camera dives into the gate
+   and Projects plays out in the tunnel beyond (worldScene.js) */
+.experience--3d::before {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - min(34vh, 320px)), rgba(0, 0, 0, 0.5));
+  mask-image: linear-gradient(to bottom, #000 calc(100% - min(34vh, 320px)), rgba(0, 0, 0, 0.5));
 }
 
 /* every cut-corner shape in the section: set --cut on the element */
