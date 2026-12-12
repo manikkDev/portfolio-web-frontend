@@ -57,7 +57,7 @@ export const api = {
 
   // YouTube
   getVideos: () =>
-    request('/youtube/videos'),
+    request('/youtube/videos', { timeout: 60000 }),
 
   // LinkedIn
   getLinkedInPosts: () =>

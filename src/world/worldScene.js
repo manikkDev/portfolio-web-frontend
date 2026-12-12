@@ -18,6 +18,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
@@ -25,6 +26,8 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { createCity } from './city.js'
 import { createGate } from './gate.js'
 import { createGround } from './ground.js'
+import { DECK, DECK_NORMAL, DECK_UP, FACING, RIGHT, SCREEN, createBroadcast } from './broadcast.js'
+import { createHall, hallHeight } from './hall.js'
 import { CYAN, FOG, GLSL, GREEN, MAGENTA } from './shared.js'
 import { CATEGORY_TURN, CORE, createCore } from './skillCore.js'
 import { AXIS_Y, GAP, GATE_Z, PARK, TUNNEL_END, createTunnel } from './tunnel.js'
@@ -474,8 +477,12 @@ export async function createWorld(container, { low = false, mode = 'hero', onPro
   const tube = tunnel.userData.uniforms
   const core = createCore(world, { low })
   core.userData.bake(renderer)
+  const broadcast = createBroadcast(world, { low })
+  // the trophies reflect a neutral studio of their own, so their gold reads as gold
+  const studio = pmrem.fromScene(new RoomEnvironment(), 0.04)
+  const hall = createHall(world, { low, envMap: studio.texture })
   const hub = core.userData.uniforms
-  scene.add(sky, ground, city, gate, rain, dust, rings, projector, shock, backing, tunnel, core)
+  scene.add(sky, ground, city, gate, rain, dust, rings, projector, shock, backing, tunnel, core, broadcast, hall)
   for (const front of [rain, dust, rings, projector, shock, backing, tunnel, core]) front.traverse((node) => node.layers.set(FOREGROUND))
 
   scene.add(new THREE.HemisphereLight(0x8fb4ff, 0x1a0528, 0.5))
@@ -534,6 +541,8 @@ export async function createWorld(container, { low = false, mode = 'hero', onPro
     rig.camZ = isPortrait() ? 11.5 : 9.4
     rig.lookY = isPortrait() ? 2.2 : 1.6
     rig.padY = isPortrait() ? 5.0 : 3.6
+    broadcast.userData.setTall(camera.aspect < 1.15) // a tall screen gets the paging timeline
+    hall.userData.setTall(camera.aspect < 1.15) // ...and the trophies on the eye line
     // keep the gamepad at most ~72% of the screen width, and never bigger than 2x
     const visibleWidth = 2 * rig.camZ * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect
     rig.padScale = Math.min(2.0, (visibleWidth * 0.72) / modelSize.x)
@@ -589,7 +598,7 @@ export async function createWorld(container, { low = false, mode = 'hero', onPro
   // page on critically damped springs, so a wheel's notches come out as one smooth glide.
   // Skills: on out of the tunnel's mouth (`out` 0..1) to orbit the core, round to the category
   // being shown (`cat`, 0..4).
-  const deep = { dive: 0, diveV: 0, diveTarget: 0, travel: 0, travelV: 0, travelTarget: 0, out: 0, outV: 0, outTarget: 0, cat: 0, catV: 0, catMid: 0, catMidV: 0, catTarget: 0, speed: 0, last: null, shownCat: 0 }
+  const deep = { dive: 0, diveV: 0, diveTarget: 0, travel: 0, travelV: 0, travelTarget: 0, out: 0, outV: 0, outTarget: 0, cat: 0, catV: 0, catMid: 0, catMidV: 0, catTarget: 0, arrive: 0, arriveV: 0, arriveTarget: 0, hold: 0, holdV: 0, holdTarget: 0, leave: 0, leaveV: 0, leaveTarget: 0, hallIn: 0, hallInV: 0, hallInTarget: 0, win: 0, winV: 0, winMid: 0, winMidV: 0, winTarget: 0, shownWin: -1, speed: 0, last: null, shownCat: 0 }
   const skillsState = { names: [], hover: -1, sel: -1 }
   const mood = { a: new THREE.Color(CYAN), b: new THREE.Color(MAGENTA) }
   const spring = (key, target, w, dt) => {
@@ -614,6 +623,45 @@ export async function createWorld(container, { low = false, mode = 'hero', onPro
     const dist = isPortrait() ? 185 : 150
     return target.set(Math.sin(angle) * dist, 16 - py * 4, Math.cos(angle) * dist).add(CORE)
   }
+  // YouTube: up off the star (`arrive` 0..1) to the broadcast screen above its pole. Through
+  // the pinned part (`hold` 0..1) the screen powers on while the camera eases in, then the
+  // camera drops to the timeline under it and frames it to fit the screen, whatever its shape;
+  // as the videos scroll by (`leave`) it settles back a little. Nothing here moves sideways.
+  const UP = new THREE.Vector3(0, 1, 0)
+  const RISE = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]
+  const riseCurve = new THREE.CubicBezierCurve3(...RISE)
+  const screenView = new THREE.Vector3()
+  const deckView = new THREE.Vector3()
+  const deckPlane = new THREE.Plane()
+  const deckHit = new THREE.Vector3()
+  const deckPos = new THREE.Vector3()
+  const toDeckAt = (hold) => THREE.MathUtils.smoothstep(hold, 0.5, 0.92)
+  // where the camera frames the timeline: back along its normal far enough for its width and
+  // its height (below the navbar) to fit, eyes a touch above its middle for the navbar
+  const deckFrame = (leave) => {
+    const { width, height } = broadcast.userData.deckSize()
+    const tanV = Math.tan(THREE.MathUtils.degToRad((isPortrait() ? 66 : 54) / 2))
+    const bar = (70 + (isPortrait() ? 0 : 112)) / size.h // the navbar, and on wide screens the caption under it
+    const d = Math.max((width * 0.53) / (tanV * camera.aspect), (height * 0.53) / (tanV * (1 - bar))) + leave * 30
+    deckPos.copy(DECK).addScaledVector(DECK_NORMAL, d)
+    deckView.copy(DECK).addScaledVector(DECK_UP, bar * d * tanV)
+  }
+  const stationAt = (hold, leave, px, py, target) => {
+    target.copy(FACING).multiplyScalar((isPortrait() ? 280 : 208) - THREE.MathUtils.smoothstep(hold, 0, 0.5) * 24).add(SCREEN)
+    target.y += -10
+    deckFrame(leave)
+    target.lerp(deckPos, toDeckAt(hold))
+    target.y += py * 2.5
+    return target.addScaledVector(RIGHT, px * 3)
+  }
+  // Hackathon Wins: up past the screen (`hallIn` 0..1) to the Hall of Champions, a column of
+  // podiums, and up the column one win at a time (`win`, 0..n-1). Only ever straight up.
+  const CLIMB = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]
+  const climbCurve = new THREE.CubicBezierCurve3(...CLIMB)
+  const hallView = new THREE.Vector3()
+  const climbEase = (k) => k * k * k * (k * (6 * k - 15) + 10) // smootherstep: no jolt as it sets off or lands
+  const hallAt = (w, px, py, target) =>
+    target.copy(SCREEN).addScaledVector(FACING, isPortrait() ? 250 : 158).addScaledVector(UP, hallHeight(w) + py * 2).addScaledVector(RIGHT, px * 3)
   let usingRealGamepad = false
 
   const tweens = []
@@ -818,6 +866,36 @@ export async function createWorld(container, { low = false, mode = 'hero', onPro
       exitCurve.needsUpdate = true
       exitCurve.getPointAt(THREE.MathUtils.clamp(e, 0, 1), camera.position)
     }
+    // ── YouTube: up to the broadcast screen ──
+    spring('arrive', deep.arriveTarget, 3.4, dt)
+    spring('hold', deep.holdTarget, 4, dt)
+    spring('leave', deep.leaveTarget, 4, dt)
+    const br = dv > 0 ? THREE.MathUtils.clamp(deep.arrive, 0, 1) : 0
+    const hold = THREE.MathUtils.clamp(deep.hold, 0, 1)
+    const leave = THREE.MathUtils.clamp(deep.leave, 0, 1)
+    if (br > 1e-4) {
+      // straight up off the star first, then rising into place in front of the screen
+      stationAt(hold, leave, px, py, RISE[3])
+      RISE[0].copy(camera.position)
+      RISE[1].copy(camera.position).addScaledVector(UP, 70)
+      RISE[2].copy(RISE[3]).addScaledVector(UP, -45)
+      riseCurve.getPoint(br * br * (3 - 2 * br), camera.position)
+    }
+    // ── Hackathon Wins: up to the hall ──
+    spring('hallIn', deep.hallInTarget, 3.2, dt)
+    // the same two springs in a row as the Skills turns: each climb starts and lands softly
+    spring('winMid', THREE.MathUtils.clamp(Math.round(deep.winTarget), 0, Math.max(hall.userData.count() - 1, 0)), 3.4, dt)
+    spring('win', deep.winMid, 3.4, dt)
+    const hi = br > 0.99 ? THREE.MathUtils.clamp(deep.hallIn, 0, 1) : 0
+    if (hi > 1e-4) {
+      // a straight climb, eased at both ends; the eyes travel on the same easing (below), so the
+      // view tilts up steadily instead of dipping first and overshooting after
+      hallAt(deep.win, px, py, CLIMB[3])
+      CLIMB[0].copy(camera.position)
+      CLIMB[1].lerpVectors(CLIMB[0], CLIMB[3], 1 / 3)
+      CLIMB[2].lerpVectors(CLIMB[0], CLIMB[3], 2 / 3)
+      climbCurve.getPoint(climbEase(hi), camera.position)
+    }
     // how fast the camera is going, 0..1: drives the streaks, the blur and the lens
     const camZ = camera.position.z
     const moved = deep.last ? camera.position.distanceTo(deep.last) / Math.max(dt, 1e-3) : 0
@@ -830,6 +908,17 @@ export async function createWorld(container, { low = false, mode = 'hero', onPro
       // at the core the eyes stay on it, so nothing slides sideways as the camera turns
       starView.copy(CORE).y += isPortrait() ? 3 : 7
       ahead.lerp(starView, atCore)
+    }
+    if (br > 0) {
+      // the eyes tip up from the star to the screen, and later down to the timeline
+      screenView.copy(SCREEN).y += isPortrait() ? -12 : -14 // low, so the screen sits up between the heading and the lower third
+      screenView.lerp(deckView, toDeckAt(hold))
+      ahead.lerp(screenView, THREE.MathUtils.smoothstep(br, 0.08, 0.85))
+    }
+    if (hi > 0) {
+      // straight ahead along the column: the podium stands beside the card, nothing swings
+      hallView.copy(SCREEN).addScaledVector(UP, hallHeight(deep.win) + (isPortrait() ? 18 : 7))
+      ahead.lerp(hallView, climbEase(hi))
     }
     camera.lookAt(ahead)
     if (into > 0) camera.rotateZ((-px * 0.07 - tube.uBend.value.x * 0.04) * into * (1 - ox)) // banks into the cursor's side
@@ -941,6 +1030,8 @@ export async function createWorld(container, { low = false, mode = 'hero', onPro
     }
     // ── the Skills star, seen through the far end of the tunnel from the third project on ──
     core.visible = dv > 0 && camZ < -440
+    // down at the timeline the skills would float in front of it
+    core.userData.showNetwork(!(br > 0.99 && toDeckAt(hold) > 0.6))
     if (core.visible) {
       hub.uOpen.value = tube.uOpen.value
       hub.uHover.value = skillsState.hover
@@ -951,6 +1042,26 @@ export async function createWorld(container, { low = false, mode = 'hero', onPro
         if (ox > 0.6) core.userData.pulse()
       }
     }
+    broadcast.visible = br > 1e-3
+    if (broadcast.visible) {
+      broadcast.userData.update(dt, {
+        arrive: br,
+        power: THREE.MathUtils.smoothstep(hold, 0.02, 0.24),
+        deck: THREE.MathUtils.smoothstep(hold, 0.5, 0.85),
+        dim: THREE.MathUtils.smoothstep(leave, 0.05, 0.5), // it steps back behind the videos
+        live: Boolean(showing.youtube),
+      })
+    }
+    hall.visible = hi > 1e-3
+    if (hall.visible) {
+      hall.userData.update(dt)
+      // each win celebrates as it is reached
+      const shown = Math.round(deep.winTarget)
+      if (hi > 0.85 && shown !== deep.shownWin) {
+        deep.shownWin = shown
+        hall.userData.burst(shown)
+      }
+    } else if (hi < 0.5) deep.shownWin = -1
     // the gate flares as the camera goes through it; speed blurs the picture toward its middle
     const crossing = tunnel.visible ? Math.exp(-Math.pow((camZ - GATE_Z) / 28, 2)) : 0
     if (view.mode === 'hero' && !state.launched) {
@@ -995,6 +1106,8 @@ export async function createWorld(container, { low = false, mode = 'hero', onPro
       stick.rotation.x += (-stickAim[side].y * 0.38 - stick.rotation.x) * (1 - Math.exp(-dt * 12))
     }
 
+    // in front of the big screen only real highlights bloom, or the picture turns to haze
+    bloom.threshold = 0.62 + 0.26 * (broadcast.visible ? THREE.MathUtils.smoothstep(br, 0.3, 1) : 0) * (1 - 0.6 * hi)
     final.uniforms.uTime.value = t
     final.uniforms.uWarp.value = state.launched ? world.uWarp.value : deep.speed * 0.3 + crossing * 0.15
     composer.render()
@@ -1224,6 +1337,83 @@ export async function createWorld(container, { low = false, mode = 'hero', onPro
       skillsState.sel = name ? skillsState.names.indexOf(name) : -1
     },
 
+    /**
+     * YouTube: `arrive` 0..1 as the section comes up the screen (the camera rises off the star),
+     * `hold` 0..1 through its pinned part (the screen powers on), `leave` 0..1 as the videos
+     * scroll by (down to the timeline). Any of them may be left out.
+     */
+    setBroadcast({ arrive, hold, leave }) {
+      if (arrive !== undefined) deep.arriveTarget = THREE.MathUtils.clamp(arrive, 0, 1)
+      if (hold !== undefined) deep.holdTarget = THREE.MathUtils.clamp(hold, 0, 1)
+      if (leave !== undefined) deep.leaveTarget = THREE.MathUtils.clamp(leave, 0, 1)
+    },
+
+    /** YouTube: the reel for the big screen (and its poster). `still`: the poster only. */
+    setReel(src, poster, still = false) {
+      broadcast.userData.setReel(src, poster, still)
+      if (broadcast.userData.compiled) return
+      // compile it and upload the timeline now, while it is hidden, so its first frame does not stutter
+      broadcast.userData.compiled = true
+      const shown = broadcast.visible
+      broadcast.visible = true
+      broadcast.traverse((o) => (o.visible = true))
+      renderer.compile(broadcast, camera)
+      broadcast.userData.prepare(renderer)
+      broadcast.visible = shown
+    },
+
+    /** YouTube: the big screen's sound. Call it from the click itself. */
+    setReelSound(on) {
+      broadcast.userData.setSound(on)
+    },
+
+    /**
+     * YouTube: a pointer over the timeline, in client pixels. `type`: 'move' | 'down' | 'up' |
+     * 'leave'. Returns { hit, cursor } (hit: the timeline takes it), or null when it is not shown.
+     */
+    deckPointer(type, clientX, clientY) {
+      if (!broadcast.visible || !broadcast.userData.deck.visible) return null
+      const mesh = broadcast.userData.deck
+      ray.setFromCamera({ x: (clientX / size.w) * 2 - 1, y: -((clientY / size.h) * 2 - 1) }, camera)
+      // the deck's plane, not just the deck: a drag may carry on past its edge
+      deckPlane.setFromNormalAndCoplanarPoint(DECK_NORMAL, mesh.position)
+      if (!ray.ray.intersectPlane(deckPlane, deckHit)) return null
+      mesh.worldToLocal(deckHit)
+      return broadcast.userData.deckPointer(type, { x: deckHit.x + 0.5, y: deckHit.y + 0.5 })
+    },
+
+    /**
+     * Hackathon Wins: `arrive` 0..1 as the section comes up the screen (the camera climbs to
+     * the hall), `focus` the win being shown (0..n-1, fractional between two).
+     */
+    setHall({ arrive, focus }) {
+      if (arrive !== undefined) deep.hallInTarget = THREE.MathUtils.clamp(arrive, 0, 1)
+      if (focus !== undefined) deep.winTarget = focus
+    },
+
+    /** Hackathon Wins: a podium per win, [{ title, tag, organizer, year }]. */
+    setWins(wins) {
+      hall.userData.setWins(wins)
+      hall.visible = true
+      renderer.compile(hall, camera)
+      hall.visible = false
+    },
+
+    /** YouTube: undoes the last edit on the timeline (false when there is none). */
+    deckUndo() {
+      return broadcast.userData.deckUndo()
+    },
+
+    /** YouTube: puts the timeline back as it was. */
+    deckReset() {
+      broadcast.userData.deckReset()
+    },
+
+    /** YouTube: where the reel is, in seconds. */
+    reelTime() {
+      return broadcast.userData.reelTime()
+    },
+
     /** Projects: the colours the tunnel turns to, as anything THREE.Color takes. */
     setMood(a, b) {
       mood.a.set(a)
@@ -1282,9 +1472,12 @@ export async function createWorld(container, { low = false, mode = 'hero', onPro
         for (const m of [].concat(node.material ?? [])) m.dispose()
       })
       if (ground.isReflector) ground.dispose()
+      broadcast.userData.dispose()
+      hall.userData.dispose()
       facades.dispose()
       noise.dispose()
       environment.dispose()
+      studio.dispose()
       pmrem.dispose()
       composer.dispose()
       renderer.dispose()

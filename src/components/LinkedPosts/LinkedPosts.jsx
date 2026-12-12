@@ -1,10 +1,11 @@
-import { motion, useScroll, useTransform } from 'framer-motion'
+import { AnimatePresence, motion, useInView, useMotionValueEvent, useScroll, useTransform } from 'framer-motion'
 import { useEffect, useRef, useState } from 'react'
 import codecraftorsPhoto from '../../assets/wins/codecraftors-3.webp'
 import enigmaPhoto from '../../assets/wins/enigma-5.webp'
 import iplPhoto from '../../assets/wins/innovation-pitch-league.webp'
 import { api } from '../../api/client'
 import { useTheme } from '../../hooks/useTheme'
+import { useMedia } from '../../utils/useMedia'
 import { lineIn } from '../../utils/reveal'
 import './LinkedPosts.css'
 
@@ -16,6 +17,10 @@ const PHOTOS = {
   '7510357587889111042': { src: enigmaPhoto, focus: '50% 55%' },
   '7445099501784104961': { src: codecraftorsPhoto, focus: '30% 45%' }
 }
+// the 3D layout pins the section and shows one win per HOLD vh of scroll
+const PIN = '(min-width: 1024px) and (min-height: 700px)'
+const HOLD = 80
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
 const activityId = (link) => link?.match(/(\d{19})/)?.[1]
 
 // Shown immediately and whenever the API cannot be reached. The live list comes from
@@ -142,9 +147,73 @@ function Win({ post, index }) {
   )
 }
 
-const LinkedPosts = () => {
+/**
+ * One win as a game achievement: a toast that opens like a notification, a big rank, the photo
+ * under a moving holographic foil, the story, and a gold border tracing round it.
+ */
+function WinCard({ post, index, total, still }) {
+  const photo = PHOTOS[activityId(post.link)]
+  const [src, setSrc] = useState(photo?.src ?? post.thumbnail ?? null)
+  const rank = post.tag?.match(/\d+/)?.[0] ?? '1'
+  const enter = still ? {} : { initial: { opacity: 0, y: 26, filter: 'blur(6px)' }, animate: { opacity: 1, y: 0, filter: 'blur(0px)' }, exit: { opacity: 0, y: -18, filter: 'blur(6px)' }, transition: { duration: 0.45, ease: [0.22, 1, 0.36, 1] } }
+  return (
+    <motion.article className="ach" {...enter}>
+      <div className="ach__toast">
+        <span className="ach__toast-icon"><Icon name="trophy" /></span>
+        <span className="ach__toast-text">
+          <small>Achievement unlocked</small>
+          <b>{post.tag} · {post.title}</b>
+        </span>
+      </div>
+      <div className="ach__photo">
+        {src ? (
+          <img src={src} alt={`${post.title}: the team with the award`} loading="lazy" decoding="async" referrerPolicy="no-referrer" style={{ objectPosition: photo?.focus ?? '50% 40%' }} onError={() => setSrc(null)} />
+        ) : (
+          <span className="win-photo__empty" aria-hidden="true"><Icon name="trophy" /></span>
+        )}
+        <span className="ach__foil" aria-hidden="true" />
+        <span className="ach__rank" aria-hidden="true"><i>#</i>{rank}</span>
+        <span className="ach__count" aria-hidden="true">Win {String(index + 1).padStart(2, '0')} / {String(total).padStart(2, '0')}</span>
+      </div>
+      <div className="ach__body">
+        <h3>{post.title}</h3>
+        <p className="win-meta">
+          {monthYear(post.date) && <span><Icon name="calendar" />{monthYear(post.date)}</span>}
+          {post.organizer && <span><Icon name="host" />{post.organizer}</span>}
+        </p>
+        <p className="ach__excerpt">{post.excerpt}</p>
+        {post.facts?.length > 0 && (
+          <ul className="win-facts">
+            {post.facts.map((fact) => (
+              <li key={fact}>{fact}</li>
+            ))}
+          </ul>
+        )}
+        <a className="win-link" href={post.link} target="_blank" rel="noopener noreferrer">
+          <span>View post on LinkedIn</span>
+          <Icon name="external" />
+        </a>
+      </div>
+    </motion.article>
+  )
+}
+
+/**
+ * `world` is the shared 3D scene. In the dark theme the camera climbs on from the broadcast
+ * screen to a hall of podiums, a trophy per win, and up the column one win at a time while
+ * the section is pinned. Otherwise the wins are rows of photo and story.
+ */
+const LinkedPosts = ({ world }) => {
   const { theme } = useTheme()
+  const scene = world?.scene ?? null
+  const use3d = Boolean(scene) && theme === 'dark'
+  const pinned = useMedia(PIN) && use3d
+  const sectionRef = useRef(null)
+  const listRef = useRef(null)
   const [posts, setPosts] = useState(postsData)
+  const [active, setActive] = useState(0)
+  const inView = useInView(sectionRef, { amount: 0 })
+  const N = posts.length
 
   useEffect(() => {
     let alive = true
@@ -171,24 +240,98 @@ const LinkedPosts = () => {
     }
   }, [])
 
-  return (
-    <section className={`posts ${theme}`}>
-      <div className="posts-wrap">
-        <motion.header className="posts-head" initial="hidden" whileInView="visible" viewport={{ amount: 0.6 }} transition={{ staggerChildren: 0.12 }}>
-          <motion.h2 className="posts-title" variants={lineIn} data-text="Hackathon Wins">
-            Hackathon Wins
-          </motion.h2>
-          <motion.p className="posts-sub" variants={lineIn}>
-            <span aria-hidden="true">&gt;</span> First-place finishes and what we built
-          </motion.p>
-        </motion.header>
+  // ── the 3D climb ──
+  // the climb starts while the section is still half a screen below, so it is a long, gentle one
+  const { scrollYProgress: arriving } = useScroll({ target: sectionRef, offset: ['start 150%', 'start 70px'] })
+  const { scrollYProgress: pinProgress } = useScroll({ target: use3d && pinned ? sectionRef : undefined, offset: ['start 70px', 'end end'] })
+  const { scrollYProgress: listProgress } = useScroll({ target: use3d && !pinned ? listRef : undefined, offset: ['start center', 'end center'] })
+  useMotionValueEvent(arriving, 'change', (v) => use3d && scene.setHall({ arrive: v }))
+  // each win gets an equal share of the scroll: p * N - 0.5 rounds to 0 for the first third,
+  // 1 for the second and so on
+  const focusFrom = (v) => {
+    const f = clamp(v * N - 0.5, 0, Math.max(N - 1, 0))
+    if (use3d) scene.setHall({ focus: f })
+    const i = Math.max(0, Math.min(N - 1, Math.round(f)))
+    setActive((a) => (a === i ? a : i))
+  }
+  useMotionValueEvent(pinProgress, 'change', (v) => pinned && focusFrom(v))
+  useMotionValueEvent(listProgress, 'change', (v) => use3d && !pinned && focusFrom(v))
+  useEffect(() => {
+    if (!scene) return
+    scene.setWins(posts.map((p) => ({ title: p.title, tag: p.tag, organizer: p.organizer, year: new Date(p.date).getFullYear() || '' })))
+  }, [scene, posts])
+  useEffect(() => {
+    if (!scene) return
+    scene.setHall({ arrive: use3d ? arriving.get() : 0 })
+  }, [scene, use3d, arriving])
+  useEffect(() => {
+    scene?.setActive(use3d && inView, 'hackathon')
+  }, [scene, use3d, inView])
+  useEffect(() => () => scene?.setActive(false, 'hackathon'), [scene])
 
-        <ol className="wins">
-          {posts.map((p, i) => (
-            <Win key={p.link} post={p} index={i} />
-          ))}
-        </ol>
-      </div>
+  const goTo = (i) => {
+    const top = sectionRef.current.getBoundingClientRect().top + window.scrollY - 70
+    const distance = sectionRef.current.offsetHeight - (window.innerHeight - 70)
+    window.scrollTo({ top: top + ((i + 0.5) / N) * distance, behavior: 'smooth' }) // the middle of its share
+  }
+
+  const head = (
+    <motion.header className="posts-head" initial="hidden" whileInView="visible" viewport={{ amount: 0.6 }} transition={{ staggerChildren: 0.12 }}>
+      <motion.h2 className="posts-title" variants={lineIn} data-text="Hackathon Wins">
+        Hackathon Wins
+      </motion.h2>
+      <motion.p className="posts-sub" variants={lineIn}>
+        <span aria-hidden="true">&gt;</span> First-place finishes and what we built
+      </motion.p>
+    </motion.header>
+  )
+
+  return (
+    <section
+      className={`posts ${theme}${use3d ? ' posts--3d' : ''}${pinned ? ' posts--pinned' : ''}`}
+      ref={sectionRef}
+      aria-label="Hackathon wins"
+      style={pinned ? { height: `calc(100vh - 70px + ${N * HOLD}vh)` } : undefined}
+    >
+      {pinned ? (
+        <div className="posts-pin">
+          <div className="posts-wrap posts-pin__top">
+            {head}
+            <div className="posts-pips" role="group" aria-label="Wins">
+              {posts.map((p, i) => (
+                <button key={p.link} type="button" className="posts-pip" aria-pressed={i === active} aria-label={p.title} onClick={() => goTo(i)}>
+                  <span>{String(i + 1).padStart(2, '0')}</span>
+                </button>
+              ))}
+              <span className="posts-pips__total">/ {String(N).padStart(2, '0')}</span>
+            </div>
+          </div>
+          <div className="posts-wrap posts-pin__stage">
+            <AnimatePresence mode="wait">
+              <WinCard key={posts[active].link} post={posts[active]} index={active} total={N} />
+            </AnimatePresence>
+          </div>
+        </div>
+      ) : (
+        <div className="posts-wrap">
+          {head}
+          {use3d ? (
+            <ol className="achs" ref={listRef}>
+              {posts.map((p, i) => (
+                <li key={p.link}>
+                  <WinCard post={p} index={i} total={N} still />
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <ol className="wins">
+              {posts.map((p, i) => (
+                <Win key={p.link} post={p} index={i} />
+              ))}
+            </ol>
+          )}
+        </div>
+      )}
     </section>
   )
 }

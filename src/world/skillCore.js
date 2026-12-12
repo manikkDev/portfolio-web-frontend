@@ -28,7 +28,7 @@ export const CATEGORY_TURN = (Math.PI * 2) / 5 // camera orbit between two categ
 const CLUSTER_R = 62
 const STAR_R = 11
 const SHELL_R = 30
-const SHELL_AXIS = new THREE.Vector3(0.12, 1, 0.06).normalize()
+export const SHELL_AXIS = new THREE.Vector3(0.12, 1, 0.06).normalize()
 const LATTICE_OUT = SHELL_R + 1 // just outside the shell: where the skill links start
 
 const HEAD = /* glsl */ `
@@ -584,8 +584,10 @@ function spindle(uniforms) {
           float sheath = exp(-x * x * 3.0);
           // two strands of plasma twisting round each other as they flow out
           float tw = vQ.y * 26.0 - uTime * 3.0;
-          float s1 = exp(-pow((x - 0.45 * sin(tw)) * 5.0, 2.0));
-          float s2 = exp(-pow((x + 0.45 * sin(tw)) * 5.0, 2.0));
+          float s1x = (x - 0.45 * sin(tw)) * 5.0;
+          float s1 = exp(-s1x * s1x);
+          float s2x = (x + 0.45 * sin(tw)) * 5.0;
+          float s2 = exp(-s2x * s2x);
           float knots = 0.6 + 0.4 * noise(vec2(x * 3.0, vQ.y * 18.0 - uTime * 2.5));
           float fade = pow(clamp(1.0 - vQ.y, 0.0, 1.0), 1.4) * smoothstep(0.0, 0.08, vQ.y);
           vec3 hot = vec3(1.0, 0.92, 0.8);
@@ -917,6 +919,11 @@ export function createCore(world, { low = false } = {}) {
 
   group.userData = {
     uniforms,
+    /** Shows or hides the skills themselves (nodes and links); the star and the sky stay. */
+    showNetwork(on) {
+      if (nodes) nodes.visible = on
+      if (links) links.visible = on
+    },
     /** Bakes the nebula once; until then the sky is stars alone. */
     bake(renderer) {
       if (nebula) return

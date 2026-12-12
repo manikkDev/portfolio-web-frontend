@@ -81,12 +81,12 @@ function App() {
         </LazySection>
         <LazySection anchorId="youtube" minHeight="auto" rootMargin="800px">
           <Suspense fallback={null}>
-            <Youtube />
+            <Youtube world={world} />
           </Suspense>
         </LazySection>
         <LazySection anchorId="linkedin-posts" minHeight="auto" rootMargin="600px">
           <Suspense fallback={null}>
-            <LinkedPosts />
+            <LinkedPosts world={world} />
           </Suspense>
         </LazySection>
         <LazySection minHeight="auto" rootMargin="600px">

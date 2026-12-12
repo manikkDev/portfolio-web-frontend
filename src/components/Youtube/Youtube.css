@@ -359,6 +359,11 @@
 }
 
 /* ───────── Rows of videos ───────── */
+.yt-rows {
+  display: grid;
+  gap: clamp(30px, 5vh, 56px);
+}
+
 .yt-row {
   display: grid;
   gap: 18px;
@@ -525,6 +530,59 @@
   outline-offset: 3px;
 }
 
+/* the card leans toward the cursor (Youtube.jsx sets the angles), a sheen follows it and
+   scanlines pass over the picture */
+.yt-card {
+  perspective: 900px;
+}
+
+.yt-card__link {
+  --rx: 0deg;
+  --ry: 0deg;
+  --mx: 50%;
+  --my: 30%;
+}
+
+.yt-card__frame {
+  transform: rotateX(var(--rx)) rotateY(var(--ry));
+  transform-style: preserve-3d;
+  transition: background 250ms, transform 500ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.yt-card__link:hover .yt-card__frame {
+  transition: background 250ms, transform 120ms linear;
+}
+
+.yt-card__sheen {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    radial-gradient(420px circle at var(--mx) var(--my), rgba(255, 255, 255, 0.22), transparent 45%),
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.22) 0 1px, transparent 1px 3px);
+  mix-blend-mode: screen;
+  opacity: 0;
+  transition: opacity 300ms;
+}
+
+.yt-card__link:hover .yt-card__sheen {
+  opacity: 1;
+}
+
+.yt-card__play {
+  z-index: 2;
+}
+
+.yt-card__link:hover .yt-card__play {
+  animation: yt-play-pulse 1.4s ease-out infinite;
+}
+
+@keyframes yt-play-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(255, 40, 80, 0.55); }
+  100% { box-shadow: 0 0 0 18px rgba(255, 40, 80, 0); }
+}
+
 /* Shorts: a strip you can swipe on phones */
 .yt-grid--shorts {
   grid-auto-flow: column;
@@ -557,8 +615,14 @@
 
   .yt-grid--shorts {
     grid-auto-flow: row;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     overflow: visible;
+  }
+}
+
+@media (min-width: 1200px) {
+  .yt-grid--shorts {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
 
@@ -664,6 +728,837 @@
   width: 100%;
   height: 100%;
   border: 0;
+}
+
+/* ═════════ The 3D layout (dark theme): the world shows through ═════════ */
+.youtube--3d {
+  background: transparent;
+  padding-top: 0;
+}
+
+/* at the bottom it fades into the next section */
+.youtube--3d::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: clamp(140px, 24vh, 260px);
+  background: linear-gradient(to bottom, transparent, var(--ink));
+  pointer-events: none;
+}
+
+.youtube--3d .yt-wrap {
+  z-index: 1;
+}
+
+.yt-air {
+  position: relative;
+  min-height: calc(100vh - 70px + 20vh);
+  margin-bottom: clamp(30px, 5vh, 56px);
+}
+
+.yt-air__pin {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-top: clamp(24px, 4vh, 48px);
+}
+
+/* where the big screen shows between the heading and the lower third */
+.yt-air__window {
+  flex: 1;
+  min-height: 46vh;
+}
+
+.youtube--pinned .yt-air__pin {
+  position: sticky;
+  top: 70px;
+  height: calc(100vh - 70px);
+  padding-bottom: clamp(18px, 3vh, 32px);
+}
+
+.youtube--pinned .yt-air__window {
+  min-height: 0;
+}
+
+.youtube--3d .yt-head {
+  text-shadow: 0 2px 24px rgba(5, 3, 15, 0.9);
+}
+
+/* ── the lower third ── */
+.yt-l3 {
+  --cut: 18px;
+  position: relative;
+  display: grid;
+  gap: 12px;
+  padding: 14px clamp(16px, 2vw, 24px) clamp(16px, 2vw, 22px);
+  color: #eafcff;
+  background:
+    linear-gradient(100deg, rgba(5, 3, 15, 0.86) 0%, rgba(5, 3, 15, 0.7) 55%, rgba(5, 3, 15, 0.5) 100%);
+  border-left: 3px solid #ff2850;
+  backdrop-filter: blur(12px) saturate(1.3);
+  clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%);
+  overflow: hidden;
+}
+
+/* a bar of colour wipes across as it comes on air, like a broadcast graphic */
+.yt-l3__wipe {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: linear-gradient(90deg, #ff2850, #ff00d4 60%, #00f5ff);
+  transform-origin: left center;
+  transform: scaleX(0);
+  pointer-events: none;
+}
+
+.yt-l3__tag {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  font: 700 0.68rem var(--h-mono);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(234, 252, 255, 0.62);
+}
+
+.yt-onair {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 9px;
+  color: #ffffff;
+  background: #ff2850;
+  box-shadow: 0 0 18px rgba(255, 40, 80, 0.55);
+}
+
+.yt-onair i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ffffff;
+  animation: yt-rec 1.2s steps(1) infinite;
+}
+
+@keyframes yt-rec {
+  50% { opacity: 0.15; }
+}
+
+.yt-tc {
+  font-variant-numeric: tabular-nums;
+  color: #00f5ff;
+  text-shadow: 0 0 10px rgba(0, 245, 255, 0.5);
+}
+
+.yt-l3__main {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 14px clamp(16px, 2vw, 26px);
+}
+
+.yt-l3 .yt-logo {
+  width: clamp(64px, 6.5vw, 96px);
+}
+
+.yt-l3__text {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.yt-l3__text h3 {
+  margin: 0;
+  font-family: var(--font-primary);
+  font-weight: 900;
+  font-size: clamp(1.15rem, 0.95rem + 0.9vw, 1.75rem);
+  line-height: 1.12;
+  letter-spacing: 0.02em;
+  color: #ffffff;
+}
+
+.yt-l3__text p {
+  margin: 0;
+  font-size: clamp(0.88rem, 0.84rem + 0.15vw, 0.98rem);
+  line-height: 1.5;
+  color: rgba(234, 252, 255, 0.8);
+  text-wrap: pretty;
+}
+
+.yt-l3__side {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.yt-l3__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.yt-l3 .yt-sound {
+  position: static;
+  min-height: 48px;
+}
+
+.yt-l3 .yt-stats > div {
+  min-width: 104px;
+  padding: 6px 12px 8px;
+}
+
+.yt-l3 .yt-stats dd {
+  font-size: clamp(1.2rem, 1rem + 0.7vw, 1.6rem);
+}
+
+@media (min-width: 1100px) {
+  .yt-l3__main {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .yt-l3__side {
+    grid-column: auto;
+    flex-direction: column;
+    align-items: flex-end;
+  }
+}
+
+/* ── the pinned part's beats: the heading gives way to the edit bay caption ── */
+.yt-air__top {
+  position: relative;
+}
+
+.youtube--pinned .yt-head,
+.youtube--pinned .yt-bay {
+  transition: opacity 500ms ease, transform 600ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.youtube--pinned .yt-bay {
+  position: absolute;
+  left: clamp(16px, 4vw, 48px);
+  right: clamp(16px, 4vw, 48px);
+  top: 0;
+  opacity: 0;
+  transform: translateY(14px);
+  pointer-events: none;
+}
+
+.youtube--pinned .yt-air__pin--edit .yt-head {
+  opacity: 0;
+  transform: translateY(-14px);
+}
+
+.youtube--pinned .yt-air__pin--edit .yt-bay {
+  opacity: 1;
+  transform: none;
+}
+
+.yt-air__pin--editable {
+  touch-action: pan-y; /* a sideways drag edits the timeline, an up-down one still scrolls */
+}
+
+/* only the card that is showing takes clicks */
+.youtube--pinned .yt-air__pin--off .yt-l3,
+.youtube--pinned .yt-air__pin--edit .yt-l3,
+.youtube--pinned .yt-air__pin--edit .yt-head {
+  pointer-events: none;
+}
+
+.youtube--pinned .yt-air__pin--edit .yt-bay {
+  pointer-events: auto;
+}
+
+.yt-bay__how {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  font: 600 0.7rem var(--h-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(234, 252, 255, 0.72);
+}
+
+.yt-bay__how b {
+  color: #ffd34d;
+  font-weight: 800;
+}
+
+.yt-bay__how kbd {
+  padding: 1px 5px;
+  border: 1px solid rgba(234, 252, 255, 0.35);
+  border-bottom-width: 2px;
+  border-radius: 3px;
+  font: inherit;
+  color: #ffffff;
+}
+
+.yt-bay__reset {
+  padding: 4px 10px;
+  border: 1px solid rgba(0, 245, 255, 0.5);
+  background: rgba(0, 245, 255, 0.08);
+  font: 700 0.66rem var(--h-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #00f5ff;
+  cursor: pointer;
+}
+
+.yt-bay__reset:hover,
+.yt-bay__reset:focus-visible {
+  background: #00f5ff;
+  color: #04121a;
+  outline: none;
+}
+
+.yt-air__bay {
+  min-height: 64vh;
+  align-content: start;
+}
+
+.yt-bay {
+  display: grid;
+  gap: 6px;
+  max-width: 980px;
+  text-shadow: 0 2px 18px rgba(5, 3, 15, 0.95);
+}
+
+.yt-bay__kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font: 700 0.74rem var(--h-mono);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--h-cyan);
+}
+
+.yt-bay__kicker i {
+  width: 9px;
+  height: 9px;
+  background: var(--h-cyan);
+  box-shadow: 0 0 12px var(--h-cyan);
+  animation: yt-rec 1.2s steps(1) infinite;
+}
+
+.yt-bay p {
+  margin: 0;
+  font-family: var(--font-primary);
+  font-weight: 800;
+  font-size: clamp(0.95rem, 0.85rem + 0.45vw, 1.2rem);
+  line-height: 1.3;
+  color: #ffffff;
+}
+
+/* ── the lower third, more of it ── */
+@property --yt-a {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.yt-l3 {
+  border: 1px solid transparent;
+  border-left: 3px solid #ff2850;
+  background:
+    linear-gradient(100deg, rgba(5, 3, 15, 0.9) 0%, rgba(5, 3, 15, 0.76) 55%, rgba(5, 3, 15, 0.6) 100%) padding-box,
+    conic-gradient(from var(--yt-a), rgba(0, 245, 255, 0.05), rgba(0, 245, 255, 0.9), rgba(255, 0, 212, 0.9), rgba(255, 0, 212, 0.05) 40%, rgba(0, 245, 255, 0.05)) border-box;
+  animation: yt-trace 6s linear infinite;
+  padding-bottom: 0;
+}
+
+@keyframes yt-trace {
+  to { --yt-a: 360deg; }
+}
+
+.yt-eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 14px;
+}
+
+.yt-eq i {
+  width: 3px;
+  height: 100%;
+  background: linear-gradient(to top, #39ff14, #00f5ff);
+  transform-origin: bottom;
+  animation: yt-eq 0.9s ease-in-out infinite alternate;
+}
+
+.yt-eq i:nth-child(2) { animation-duration: 0.62s; }
+.yt-eq i:nth-child(3) { animation-duration: 0.81s; animation-delay: -0.3s; }
+.yt-eq i:nth-child(4) { animation-duration: 0.55s; animation-delay: -0.2s; }
+.yt-eq i:nth-child(5) { animation-duration: 0.73s; animation-delay: -0.5s; }
+.yt-eq i:nth-child(6) { animation-duration: 0.67s; animation-delay: -0.1s; }
+
+@keyframes yt-eq {
+  from { transform: scaleY(0.18); }
+  to { transform: scaleY(1); }
+}
+
+.yt-l3__avatar {
+  position: relative;
+  padding: 6px;
+}
+
+.yt-l3__ring {
+  position: absolute;
+  inset: 0;
+  border: 1px dashed rgba(0, 245, 255, 0.55);
+  clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px);
+  animation: yt-ring 2.4s ease-out infinite;
+}
+
+@keyframes yt-ring {
+  0% { opacity: 0.9; transform: scale(0.96); }
+  100% { opacity: 0; transform: scale(1.14); }
+}
+
+.yt-l3__live {
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  transform: translateX(-50%);
+  padding: 1px 7px;
+  font: 800 0.6rem var(--h-mono);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #ffffff;
+  background: #ff2850;
+  box-shadow: 0 0 12px rgba(255, 40, 80, 0.6);
+}
+
+.yt-goal {
+  display: grid;
+  gap: 5px;
+  max-width: 420px;
+  margin-top: 4px;
+}
+
+.yt-goal__bar {
+  position: relative;
+  height: 6px;
+  background: rgba(234, 252, 255, 0.1);
+  overflow: hidden;
+}
+
+.yt-goal__bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--p);
+  background: linear-gradient(90deg, #ff2850, #ff00d4, #00f5ff);
+  box-shadow: 0 0 12px rgba(255, 0, 212, 0.6);
+}
+
+.yt-goal__bar i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.6), transparent);
+  transform: translateX(-100%);
+  animation: yt-sweep 2.6s ease-in-out infinite;
+}
+
+@keyframes yt-sweep {
+  to { transform: translateX(100%); }
+}
+
+.yt-goal__label {
+  font: 700 0.64rem var(--h-mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(234, 252, 255, 0.6);
+}
+
+.yt-ticker {
+  display: flex;
+  align-items: stretch;
+  margin: 2px calc(-1 * clamp(16px, 2vw, 24px)) 0;
+  border-top: 1px solid rgba(0, 245, 255, 0.18);
+  overflow: hidden;
+  font: 700 0.7rem var(--h-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.yt-ticker__tag {
+  flex: none;
+  padding: 7px 12px;
+  color: #04121a;
+  background: #00f5ff;
+}
+
+.yt-ticker__track {
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+  mask-image: linear-gradient(90deg, transparent, #000 4%, #000 92%, transparent);
+}
+
+.yt-ticker__track > span {
+  flex: none;
+  display: flex;
+  animation: yt-ticker 48s linear infinite;
+}
+
+.yt-ticker__track > span > span {
+  padding: 7px 0 7px 18px;
+  color: rgba(234, 252, 255, 0.82);
+}
+
+.yt-ticker__track i {
+  margin-left: 18px;
+  font-style: normal;
+  color: #ff00d4;
+}
+
+@keyframes yt-ticker {
+  to { transform: translateX(-100%); }
+}
+
+.yt-btn {
+  position: relative;
+  overflow: hidden;
+}
+
+.yt-btn__shine {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.45) 50%, transparent 70%);
+  transform: translateX(-120%);
+  animation: yt-shine 3.2s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes yt-shine {
+  60%, 100% { transform: translateX(120%); }
+}
+
+.yt-btn--bell:hover svg {
+  animation: yt-bell 0.7s ease-in-out infinite;
+  transform-origin: 50% 10%;
+}
+
+@keyframes yt-bell {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(18deg); }
+  75% { transform: rotate(-18deg); }
+}
+
+/* ── the video cards: clips in an editor's bin ── */
+.yt-card__bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  font: 700 0.62rem var(--h-mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--h-dim);
+  border-bottom: 1px solid var(--h-line);
+  min-width: 0;
+}
+
+.yt-card__clip {
+  flex: none;
+  padding: 2px 6px;
+  color: #04121a;
+  background: var(--h-cyan);
+}
+
+.yt-card__file {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-transform: none;
+  letter-spacing: 0.02em;
+  color: var(--h-muted);
+}
+
+.yt-card__res {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--h-magenta);
+  color: var(--h-magenta);
+}
+
+.yt-card__inner {
+  grid-template-rows: auto auto 1fr;
+}
+
+.yt-card--short .yt-card__inner {
+  grid-template-rows: auto 1fr;
+}
+
+/* the colour-split glitch: two tinted copies of the picture slide apart under the cursor */
+.yt-card__split,
+.yt-card__split::after {
+  position: absolute;
+  inset: 0;
+  background: var(--thumb) center / cover;
+  mix-blend-mode: screen;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.yt-card__split {
+  z-index: 1;
+  filter: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='r'%3E%3CfeColorMatrix values='1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0'/%3E%3C/filter%3E%3C/svg%3E#r");
+}
+
+.yt-card__split::after {
+  content: "";
+  filter: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='c'%3E%3CfeColorMatrix values='0 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0'/%3E%3C/filter%3E%3C/svg%3E#c");
+}
+
+.yt-card__link:hover .yt-card__split {
+  opacity: 0.55;
+  animation: yt-split 2.4s steps(1) infinite;
+}
+
+.yt-card__link:hover .yt-card__split::after {
+  opacity: 1;
+  transform: translateX(-6px);
+}
+
+@keyframes yt-split {
+  0% { transform: translateX(4px); }
+  8% { transform: translateX(-3px) skewX(-4deg); clip-path: inset(20% 0 55% 0); }
+  12% { transform: translateX(5px); clip-path: none; }
+  50% { transform: translateX(3px); }
+  56% { transform: translateX(-5px); clip-path: inset(62% 0 18% 0); }
+  60% { transform: translateX(4px); clip-path: none; }
+}
+
+/* viewfinder corners close in */
+.yt-card__corners i {
+  position: absolute;
+  z-index: 2;
+  width: 18px;
+  height: 18px;
+  border: 0 solid rgba(255, 255, 255, 0.9);
+  opacity: 0;
+  transition: opacity 250ms, transform 400ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.yt-card__corners i:nth-child(1) { left: 10px; top: 10px; border-width: 2px 0 0 2px; transform: translate(-8px, -8px); }
+.yt-card__corners i:nth-child(2) { right: 10px; top: 10px; border-width: 2px 2px 0 0; transform: translate(8px, -8px); }
+.yt-card__corners i:nth-child(3) { left: 10px; bottom: 16px; border-width: 0 0 2px 2px; transform: translate(-8px, 8px); }
+.yt-card__corners i:nth-child(4) { right: 10px; bottom: 16px; border-width: 0 2px 2px 0; transform: translate(8px, 8px); }
+
+.yt-card__link:hover .yt-card__corners i {
+  opacity: 1;
+  transform: none;
+}
+
+.yt-card__rec {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  left: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 700 0.62rem var(--h-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #ffffff;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
+  opacity: 0;
+  transition: opacity 250ms;
+}
+
+.yt-card__rec i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff2850;
+  animation: yt-rec 1s steps(1) infinite;
+}
+
+.yt-card__rec b {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.yt-card__link:hover .yt-card__rec {
+  opacity: 1;
+}
+
+/* a scrub bar along the foot of the picture, following the cursor */
+.yt-card__scrub {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.18);
+  opacity: 0;
+  transition: opacity 250ms;
+}
+
+.yt-card__scrub i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--mx);
+  background: #ff2850;
+}
+
+.yt-card__scrub i::after {
+  content: "";
+  position: absolute;
+  right: -6px;
+  top: -4px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ff2850;
+  box-shadow: 0 0 10px rgba(255, 40, 80, 0.8);
+}
+
+.yt-card__link:hover .yt-card__scrub {
+  opacity: 1;
+}
+
+.yt-card__foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px dashed var(--h-line);
+  font: 700 0.62rem var(--h-mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--h-dim);
+}
+
+.yt-card__body {
+  align-content: stretch;
+  grid-auto-rows: min-content;
+}
+
+.yt-card__cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--h-red);
+  transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.yt-card__cta svg {
+  width: 12px;
+  height: 12px;
+}
+
+.yt-card__link:hover .yt-card__cta {
+  transform: translateX(4px);
+}
+
+/* Shorts: a phone-shaped card, the way Shorts look on a phone */
+.yt-card--short .yt-card__frame {
+  --cut: 0px;
+  border-radius: 20px;
+  padding: 2px;
+  background: linear-gradient(160deg, rgba(255, 0, 212, 0.6), rgba(0, 245, 255, 0.35) 60%, var(--h-line));
+}
+
+.yt-card--short .yt-card__inner {
+  --cut: 0px;
+  border-radius: 18px;
+  overflow: hidden;
+}
+
+.yt-card--short .yt-card__thumb {
+  aspect-ratio: 9 / 16;
+}
+
+.yt-card--short .yt-card__thumb::before {
+  /* the phone's notch */
+  content: "";
+  position: absolute;
+  z-index: 3;
+  top: 8px;
+  left: 50%;
+  width: 34%;
+  height: 7px;
+  border-radius: 6px;
+  transform: translateX(-50%);
+  background: rgba(0, 0, 0, 0.75);
+}
+
+.yt-card--short .yt-card__thumb::after {
+  content: "";
+  position: absolute;
+  inset: 45% 0 0;
+  background: linear-gradient(to top, rgba(5, 3, 15, 0.9), transparent);
+  pointer-events: none;
+}
+
+.yt-card__badge {
+  position: absolute;
+  z-index: 3;
+  top: 22px;
+  right: 10px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font: 800 0.6rem var(--h-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #ffffff;
+  background: #ff2850;
+  box-shadow: 0 0 14px rgba(255, 40, 80, 0.6);
+}
+
+.yt-card__views {
+  position: absolute;
+  z-index: 3;
+  left: 12px;
+  bottom: 12px;
+  font: 800 0.74rem var(--h-mono);
+  letter-spacing: 0.04em;
+  color: #ffffff;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9);
+}
+
+.yt-card--short .yt-card__rec {
+  top: 24px;
+  left: 14px;
+}
+
+.yt-card--short .yt-card__corners i:nth-child(1),
+.yt-card--short .yt-card__corners i:nth-child(2) {
+  top: 22px;
+}
+
+.yt-card--short .yt-card__body {
+  padding: 10px 12px 14px;
+}
+
+/* the cards turn to glass over the timeline */
+.youtube--3d .yt-card__inner {
+  background: rgba(8, 10, 22, 0.74);
+  backdrop-filter: blur(10px);
+}
+
+.youtube--3d .yt-row__head {
+  border-bottom-color: rgba(0, 245, 255, 0.22);
+  text-shadow: 0 2px 16px rgba(5, 3, 15, 0.9);
 }
 
 @media (prefers-reduced-motion: reduce) {
